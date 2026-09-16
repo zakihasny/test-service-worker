@@ -1,0 +1,46 @@
+# Operasional dan batasan
+
+## Semantik pekerjaan
+
+- Semua form membuat job; HTTP 202 berarti diterima, bukan inventaris sudah berubah. Frontend memperbarui tampilan setiap 10 detik. Buat site dahulu dan tunggu completed sebelum membuat pegawai/device terkait.
+- `Idempotency-Key` sama + payload ternormalisasi sama mengembalikan job yang sama. Key sama dengan payload berbeda menghasilkan 409. Idempotensi Cron adalah satu job per jenis dan tanggal UTC. Retry otomatis Cron tidak menduplikasi job.
+- Transaksi penerimaan menulis jobs + outbox + event secara atomik. Web mengirim outbox ke stream dan baru menandainya published setelah PubAck. Jika Web mati setelah publish sebelum commit, pesan mungkin terbit ulang; DB job lock/status/generation menjaga efek bisnis tidak terulang.
+- Worker membaca **payload dari DB**, bukan payload bisnis dalam Queue. Status DB: queued, completed, failed. Selama pemrosesan status tetap queued di luar transaksi; tidak ada indikator persentase progress.
+- Batas business failure default 5; constraint/validasi permanen langsung failed. Jika DB tidak bisa dicapai untuk mencatat kegagalan, pesan di-NAK dan akan dicoba lagi, tidak dihitung sebagai business failure yang tersimpan. Tidak ada klaim exactly-once transport.
+- Failed job + dead-letter outbox ditulis atomik; ACK boleh dilakukan setelah commit tersebut. Web masih harus hidup untuk mengirim dead-letter outbox. Dashboard failed jobs tetap bersumber dari DB.
+- Retry manual hanya untuk failed, menaikkan generation, mengosongkan attempt/error dan membuat command outbox baru. Payload tidak diedit. Untuk typo/duplikat permanen buat permintaan baru yang benar; retry payload identik tidak memperbaiki konflik data.
+
+## Penyimpanan Queue
+
+Stream `<NAMESPACE>_COMMANDS`: WorkQueue, file storage, default 100 MiB, tanpa auto-expiry, discard **new** jika penuh. Publish akan gagal dan outbox tetap pending; pesan lama tidak dikorbankan karena kapasitas. Consumer durable `<namespace>-worker-v1`, explicit ACK, ack wait 60 detik, heartbeat processing 10 detik, unlimited broker redelivery. Batas business attempts ada di DB.
+
+Stream `<NAMESPACE>_DEAD`: file storage, 100 MiB, retensi 7 hari, discard old. Ini archive diagnostik terbatas, bukan sumber kebenaran. Failed-job history tetap di DB. Malformed/unknown command hanya mengirim metadata sequence/error ke dead stream, tanpa menyalin raw payload sensitif. Tidak ada auto-replay dead stream; gunakan retry job dari API/dashboard.
+
+Stream bootstrap tidak mengubah resource existing yang inkompatibel secara diam-diam. Jalankan sekali per namespace sebelum startup. Semua replica Worker pada environment yang sama memakai durable **yang sama**. Production dan staging memerlukan DB/Queue/namespace terisolasi; namespace saja tidak mengisolasi DB.
+
+## Diagnosis
+
+| Gejala | Pemeriksaan aman |
+|---|---|
+| Web startup gagal | Variable wajib, PostgreSQL 16, migration 001 sudah diterapkan, koneksi DB, port bind |
+| Liveness 200, readiness 503 | Koneksi/credential DB dan Queue, protokol nats/tls, private DNS, firewall |
+| Readiness 200, job tidak selesai | Worker aktif, namespace/consumer cocok, hak publish/pull/ACK; readiness bukan worker health |
+| pending_outbox bertambah | Web publisher, stream quota/disk penuh, hak publish dan balasan PubAck |
+| queued bertambah tetapi outbox published | Worker stopped/backlog, consumer/pull rights, koneksi DB Worker |
+| failed bertambah | Detail job/event; duplicate key, site mismatch, invalid reference atau error pemrosesan |
+| TLS/Bad Request saat URL dibuka | DNS/cert/ingress dan upstream HTTP port 80; bukan otomatis masalah aplikasi atau queue |
+
+Log hanya menampilkan event, identifier dan kode error aman. Hindari mencetak environment atau connection string. Untuk detail lebih lanjut gunakan diagnostik operator dengan redaksi secret. Rate limit login dalam proses memakai socket peer, bukan X-Forwarded-For yang tak dipercaya; di balik ingress beberapa user dapat berbagi batas ini. Untuk layanan publik gunakan rate limit ingress dan identity provider yang sesuai.
+
+## Keamanan dan batas MVP
+
+- API_TOKEN merupakan akses operator penuh; tidak ada akun per-user, audit aktor, RBAC atau multi-tenant. Jangan memakai token ini untuk frontend publik tanpa login. Token hanya di memori browser, dihapus saat logout/reload; tidak ada localStorage/cookie token.
+- Semua data API lewat backend; credential DB/Queue tidak pernah dikirim ke browser. TLS produksi wajib; jangan menaruh token di URL/log.
+- UI hanya list/create, bukan edit/delete. Maksimum 200 item per daftar inventaris, 100 job, 30 alert, 10 laporan; belum ada pagination/pencarian skala besar. Dropdown juga terbatas 200.
+- Scan memasukkan lisensi expired dan lisensi dalam threshold 30 hari. Scan tanggal berbeda bisa membuat alert historis baru. Hasil laporan adalah snapshot jumlah, bukan data historis penuh.
+- Belum ada email, CSV import/export, attachment/object storage, SSO, HA orchestration atau backup otomatis dalam aplikasi.
+- Data pribadi pegawai dan payload job tersimpan di DB; tetapkan kebijakan retensi sebelum penggunaan riil. Tidak ada cleanup otomatis yang berpotensi menghapus data.
+- Batas body JSON 32 KiB; jobs didesain pendek. Connection timeout 5 detik, statement timeout 20 detik, client query timeout 25 detik, idle-in-transaction timeout 30 detik. Statement timeout bukan batas total transaksi. Untuk bulk processing/migration besar, desain chunking dan sesuaikan timeout serta graceful shutdown secara terukur.
+- Migration bersifat forward-only dan checksum-protected. Jangan edit migration yang sudah dipakai. Tambahkan migration baru; backup sebelum perubahan schema. Rollback image hanya aman bila schema kompatibel.
+
+Referensi desain: [transaksi node-postgres](https://node-postgres.com/features/transactions), [acknowledgment JetStream](https://docs.nats.io/learn/jetstream/acknowledgment), [konfigurasi NATS](https://docs.nats.io/reference/config/), [urutan startup Compose](https://docs.docker.com/compose/how-tos/startup-order/).

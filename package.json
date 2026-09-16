@@ -1,0 +1,25 @@
+{
+  "name": "employee-asset-operations",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.19.0",
+  "type": "module",
+  "description": "Independent NEO App web, worker, PostgreSQL, JetStream and Cron application",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/web.js",
+    "worker": "node --env-file-if-exists=.env src/worker.js",
+    "cron": "node --env-file-if-exists=.env src/cron.js",
+    "migrate": "node --env-file-if-exists=.env src/migrate.js",
+    "queue:setup": "node --env-file-if-exists=.env src/queue-setup.js",
+    "check": "node scripts/check.js",
+    "build": "node scripts/check.js",
+    "test": "node --test test/*.test.js",
+    "test:integration": "node --env-file-if-exists=.env --test test/integration/*.test.js"
+  },
+  "dependencies": {
+    "@nats-io/jetstream": "3.4.0",
+    "@nats-io/transport-node": "3.4.0",
+    "pg": "8.23.0"
+  }
+}
