@@ -10,6 +10,7 @@ import { relayOne } from '../../src/outbox.js';
 import { processMessage } from '../../src/processor.js';
 import { createApp } from '../../src/http.js';
 import { trigger } from '../../src/cron.js';
+import { prepareRuntime } from '../../src/startup.js';
 
 test('isolated PostgreSQL 16 + JetStream + HTTP + Cron round trip',{
   skip:process.env.RUN_INTEGRATION!=='1', timeout:60000
@@ -21,7 +22,8 @@ test('isolated PostgreSQL 16 + JetStream + HTTP + Cron round trip',{
   const pool=createPool(options);const broker=new Broker(options);
   t.after(async()=>{await broker.close();await pool.end();});
   assert.equal((await pool.query("SELECT to_regnamespace('operations') AS schema")).rows[0].schema,null,'Use a fresh isolated database: existing operations schema is never removed by tests');
-  await migrate(pool);await migrate(pool);
+  await prepareRuntime({pool,broker,options:{...options,runMigrationsOnStart:true,queueAutoSetup:true}});
+  await migrate(pool);
   const connection=await broker.ensure();await setupQueue(connection,options.namespace);await setupQueue(connection,options.namespace);
   const repo=new Repository(pool,options);
   const server=createApp({repository:repo,options});server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -54,6 +56,11 @@ test('isolated PostgreSQL 16 + JetStream + HTTP + Cron round trip',{
   const scan=await trigger(cronOptions,'license.scan','2026-09-16');assert.equal((await finish(scan)).result.alertsCreated,1);
   const duplicate=await trigger(cronOptions,'license.scan','2026-09-16');assert.equal(duplicate.id,scan.id);assert.equal(duplicate.duplicate,true);
   const report=await trigger(cronOptions,'report.generate','2026-09-16');assert.equal((await finish(report)).result.summary.employees,1);
+  const emptyResponse=await fetch(`${base}/api/cron/report.generate`,{method:'POST',headers:{Authorization:`Bearer ${options.cronSecret}`}});
+  assert.equal(emptyResponse.status,202);
+  const emptyJob=await emptyResponse.json();
+  const emptyResult=emptyJob.duplicate ? await repo.job(emptyJob.id) : await finish(emptyJob);
+  assert.equal(emptyResult.status,'completed');assert.equal(emptyResult.result.summary.employees,1);
   assert.equal((await repo.overview()).counts.devices,1);
   console.log(`Integration fixtures retained in isolated database; queue namespace: ${options.namespace}`);
 });

@@ -53,3 +53,33 @@
 - Re-ran source checks and all 39 unit/HTTP tests successfully; integration remains skipped because isolated services were not configured.
 - Updated skills.md, README and resume guidance for the authorized GitHub target. Only source/config examples/tests/docs are intended for the commit; local ZIP, node_modules and .env remain ignored.
 - This is the pre-push checkpoint. Git commit history plus matching local/remote main hashes are the delivery evidence; verify them after push. No NEO deployment or runtime behavior change is included.
+
+## 2026-09-16 — checkpoint 07: NEO MCP/browser compatibility inspection
+
+- Confirmed the previous baseline push at 375829ead354b54f5ad774c7fa228ee56b5d2477 and a clean worktree before local adaptation. Current request authorizes local changes only, not another push/deploy.
+- Read available MCP schemas and successfully listed projects/services. MCP exposes Web/static deployment, command/env/port/build options but no dedicated Worker/Cron/one-off or resource-binding tools in this connection. Ignored account mismatch as a blocker per user request; did not conflate browser resources with MCP resources.
+- Inspected browser forms for Web Dockerfile source, Worker, Queue and both Cron run modes. No resource creation/deployment submitted and no existing service configuration saved. Cron HTTP has no body field; Worker has Start command, Queue binding, concurrency, variables and managed resource attachment.
+- Recorded constraints/evidence in docs/NEO_COMPATIBILITY.md. Existing DB authentication failure 28P01 and any ingress/platform credential issues cannot be repaired by source-only changes.
+
+## 2026-09-16 — checkpoint 08: local runtime adaptation
+
+- Added fixed APP_ROLE=web|worker dispatcher for pnpm start / Docker CMD. Explicit Web/Worker/Cron/bootstrap commands remain supported; no combined background worker or public Worker listener.
+- Added strict opt-in startup migration and Queue bootstrap, default false. Schema validation remains mandatory. Initializer requires DDL/Queue management privileges; recommended sequence is one initializer, then disable flags and reduce runtime permissions.
+- Hardened Queue create races by re-reading and validating resources after create errors. Incompatible resources are rejected without update/delete; original create errors survive if re-read fails.
+- Added empty POST support only on authenticated Cron routes. Nonempty JSON, request limit, CSRF, separate tokens, allowed kinds and UTC-day idempotency remain enforced. Ordinary job submission still requires JSON.
+- Added sanitized startup hints without raw Error.message or connection strings. 28P01 continues to fail closed; there is no credential fallback or automatic password change.
+- Updated env examples, deployment/local-file/operations/testing instructions, README and skills contract. Initial checks and 54 unit/HTTP tests passed; extended the opt-in live suite to cover startup bootstrap and bodyless Cron. Final verification pending. Docker/live cloud tests are not claimed. Existing ZIP was not rebuilt; no commit/push/deployment performed.
+
+## 2026-09-16 — checkpoint 09: adaptation verification complete
+
+- Final pnpm check PASS (syntax, assets, UI references, Markdown links); pnpm test PASS (54 tests, 0 failures/skips). The 15 added tests cover startup/config/dispatcher/diagnostics, bodyless Cron security and bootstrap races.
+- pnpm test:integration ran and SKIPPED its one live test because no opt-in isolated dependencies were supplied. No Docker container, actual NEO bootstrap, scheduler request or end-to-end job was executed.
+- git diff --check PASS; reviewed runtime diff and the pinned NATS library create behavior. No dependencies, lockfile, migration SQL or sibling repos changed. The library's consumer add defaults to create, not update.
+- Changes remain uncommitted on main over 375829e, ready for user review. No push, deployment, resource modification, credential file or ZIP replacement. Updated RESUME.md with this final evidence and exact remaining steps.
+
+## 2026-09-16 — checkpoint 10: authorized adaptation push
+
+- User requested pushing the local source to zakihasny/test-service-worker. Confirmed branch main, matching origin URL and local/remote baseline 375829ead354b54f5ad774c7fa228ee56b5d2477. No competing remote commit was observed; use a normal non-force push.
+- Re-ran pnpm check (PASS), pnpm test (54 PASS) and pnpm test:integration (one SKIP, no live integration). Reviewed the runtime diff and secret/dependency/archive exclusions. No code behavior changes were added during delivery preparation.
+- Recorded the prior offline pg parser confirmation: synthetic postgres:// / postgresql:// URLs correctly select neo-app at database:5432/app and decode URL-encoded credentials. This was not a real database connection or production authentication test.
+- Updated README/resume for the requested delivery. This note is included in the pre-push commit; actual completion must be verified using commit history, clean status and matching local/remote main hashes after push. No direct redeploy command or ZIP rebuild is included; any configured external auto-deploy is platform-controlled.

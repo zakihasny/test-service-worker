@@ -4,6 +4,8 @@
 
 `pnpm check` memeriksa sintaks seluruh JavaScript serta entrypoint aset. `pnpm test` menggunakan Node test runner: validasi input/config/parser NATS, HTTP server pada loopback ephemeral port, autentikasi, Cron retry, processor ACK/NAK, transaksi/outbox, job dedup/retry dan migrator. Unit repository memakai scripted database adapter; itu **bukan** bukti SQL berjalan di PostgreSQL.
 
+Penyesuaian NEO menambah test dispatcher Web/Worker (subprocess dengan config kosong, tanpa koneksi eksternal), flag bootstrap opt-in, urutan startup/fail-fast dengan adapter, error hint tanpa secret, race bootstrap Queue, serta HTTP Cron tanpa body beserta regresi autentikasi/metode/JSON/ukuran request. Pemeriksaan ini tidak menguji scheduler NEO yang sebenarnya.
+
 ## Integrasi opt-in
 
 Prasyarat PostgreSQL **16** dan NATS JetStream aktif. Gunakan DB kosong khusus testing, nama `operations_test` atau `operations_test_<suffix>`. Test menolak nama lain maupun DB yang sudah memiliki schema operations. Jangan mengarahkannya ke database production/staging/sibling aplikasi.
@@ -20,6 +22,7 @@ Workflow `.github/workflows/verify.yml` menyediakan PostgreSQL dan NATS disposab
 
 - [ ] Build Dockerfile berhasil pada target platform; user non-root dapat bind port 80.
 - [ ] Migration dan queue bootstrap dengan hak admin berhasil, kemudian credential runtime terbatas juga berhasil.
+- [ ] Bila memakai startup opt-in: satu initializer berhasil, restart idempotent, kedua flag dinonaktifkan dan startup dengan credential runtime tetap sehat.
 - [ ] `/healthz` 200; `/health/ready` 200 hanya saat dependensi terhubung.
 - [ ] Browser login, navigasi, empat form, detail/retry job, logout dan layout mobile diperiksa.
 - [ ] Site → pegawai → device menyimpan referensi benar; duplikat gagal dengan aman.
@@ -28,6 +31,7 @@ Workflow `.github/workflows/verify.yml` menyediakan PostgreSQL dan NATS disposab
 - [ ] Restart setelah publish sebelum ACK: tidak ada duplikasi inventaris.
 - [ ] Job gagal menghasilkan record DB dan dead stream; retry menaikkan generation.
 - [ ] Dua panggilan Cron jenis/tanggal sama menghasilkan job ID sama.
+- [ ] Cron HTTP dashboard mengirim POST tanpa body dan header Bearer; job diterima dan diselesaikan Worker.
 - [ ] Domain HTTPS/ingress benar, monitoring backlog aktif, backup/restore diuji.
 
 Jangan menandai item sebagai selesai dari unit test saja. Catat hasil dan batasan di RESUME.md setiap sesi.

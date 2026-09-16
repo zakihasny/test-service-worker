@@ -4,12 +4,12 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { config } from './config.js';
 import { createPool } from './db.js';
-import { log, safeCode } from './log.js';
+import { log, startupDiagnostic } from './log.js';
 export async function migrate(pool) {
   const client = await pool.connect();
   try {
     const version = await client.query("SELECT current_setting('server_version_num')::int AS version");
-    if (Math.floor(version.rows[0].version / 10000) !== 16) throw new Error('PostgreSQL 16 required');
+    if (Math.floor(version.rows[0].version / 10000) !== 16) throw Object.assign(new Error('PostgreSQL 16 required'), { code: 'DATABASE_VERSION' });
     await client.query("SELECT pg_advisory_lock(hashtext('employee-asset-operations:migrations'))");
     await client.query('CREATE SCHEMA IF NOT EXISTS operations');
     await client.query('CREATE TABLE IF NOT EXISTS operations.schema_migrations (version text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())');
@@ -20,7 +20,7 @@ export async function migrate(pool) {
       const id = file.split('_')[0];
       const existing = await client.query('SELECT checksum FROM operations.schema_migrations WHERE version=$1', [id]);
       if (existing.rows.length) {
-        if (existing.rows[0].checksum !== hash) throw new Error(`Migration checksum changed: ${id}`);
+        if (existing.rows[0].checksum !== hash) throw Object.assign(new Error(`Migration checksum changed: ${id}`), { code: 'MIGRATION_CHECKSUM' });
         continue;
       }
       await client.query('BEGIN');
@@ -38,6 +38,6 @@ export async function migrate(pool) {
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const pool = createPool(config('migrate'));
-  try { await migrate(pool); } catch (error) { log('migration_failed', { code: safeCode(error) }); process.exitCode = 1; }
+  try { await migrate(pool); } catch (error) { log('migration_failed', startupDiagnostic(error)); process.exitCode = 1; }
   finally { await pool.end(); }
 }

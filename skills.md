@@ -13,8 +13,10 @@ Independent Node.js 22+ application for NEO App. Never edit or depend on sibling
 - NEO DB: PostgreSQL 16, schema `operations`, independently migrated.
 - NEO Queue: two durable file-backed streams (commands and dead letters); namespace configurable. Same durable consumer shared by replicas. Credentials require bootstrap management privileges only for queue setup, not ordinary startup.
 - Cron: finite authenticated HTTP trigger, UTC-day idempotency, no direct DB or queue access.
-- Migration and queue bootstrap are explicit one-off commands before application startup.
-- Queue bootstrap requires no DATABASE_URL. Cron requires only WEB_BASE_URL and its dedicated secret. Bootstrap rejects incompatible resources rather than silently changing existing streams.
+- Migration and queue bootstrap default to explicit one-off commands before application startup. Platforms without that UI can opt in using RUN_MIGRATIONS_ON_START=true and QUEUE_AUTO_SETUP=true on an initializer Web (or Worker). Both default false and require exact true/false strings. Run migration, assert schema, then bootstrap before starting application work; fail startup on any error. Recommend one initializer, then turn both flags off and reduce runtime privileges.
+- Shared node src/start.js / pnpm start selects APP_ROLE=web (default) or worker from a fixed allowlist; explicit role commands remain valid. Never interpret arbitrary environment values as executable commands.
+- Standalone queue bootstrap requires no DATABASE_URL. The finite Cron CLI requires only WEB_BASE_URL and its dedicated secret. Bootstrap rejects incompatible resources rather than silently changing existing streams; concurrent creation re-reads and validates the resource without overwriting it.
+- NEO Cron HTTP mode has URL, method and header fields but no body field in the inspected dashboard. Authenticated empty POST is supported only on /api/cron/license.scan and /api/cron/report.generate, with server UTC date and stable daily keys. Nonempty bodies must remain bounded JSON objects; ordinary job creation still requires JSON. Never replace POST with an unauthenticated or side-effecting GET.
 
 ## Product scope
 

@@ -7,7 +7,7 @@
   "description": "Independent NEO App web, worker, PostgreSQL, JetStream and Cron application",
   "engines": { "node": ">=22" },
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/web.js",
+    "start": "node --env-file-if-exists=.env src/start.js",
     "worker": "node --env-file-if-exists=.env src/worker.js",
     "cron": "node --env-file-if-exists=.env src/cron.js",
     "migrate": "node --env-file-if-exists=.env src/migrate.js",

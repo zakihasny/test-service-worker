@@ -21,5 +21,5 @@ export async function transaction(pool, work) {
 }
 export async function assertSchema(pool) {
   const { rows } = await pool.query("SELECT version FROM operations.schema_migrations WHERE version = '001'");
-  if (!rows.length) throw new Error('Run migrations before starting services');
+  if (!rows.length) throw Object.assign(new Error('Run migrations before starting services'), { code: 'SCHEMA_MISSING' });
 }

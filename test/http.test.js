@@ -57,6 +57,34 @@ test('Cron derives stable job keys server-side and ignores injected threshold',a
   assert.equal((await f.get('/api/cron/license.scan',init)).status,202);
   assert.equal(f.calls[0].key,f.calls[1].key);assert.equal(f.calls[0].payload.thresholdDays,30);
 });
+test('NEO Cron accepts authenticated empty POST without a body or content-type field',async t=>{
+  const f=await fixture(t);const headers={Authorization:`Bearer ${options.cronSecret}`};
+  const before=new Date().toISOString().slice(0,10);
+  for (const kind of ['license.scan','report.generate']) {
+    for (const extra of [{},{'Content-Type':'application/json'}]) assert.equal((await f.get(`/api/cron/${kind}`,{method:'POST',headers:{...headers,...extra}})).status,202);
+  }
+  const after=new Date().toISOString().slice(0,10);
+  for (const call of f.calls) {assert.ok([before,after].includes(call.payload.asOf));assert.equal(call.key,`cron:${call.kind}:${call.payload.asOf}`);}
+  assert.equal(f.calls[0].payload.thresholdDays,30);assert.equal(f.calls.length,4);
+});
+test('empty Cron requests still enforce token, POST, same origin and supported job kinds',async t=>{
+  const f=await fixture(t);const headers={Authorization:`Bearer ${options.cronSecret}`};
+  assert.equal((await f.get('/api/cron/license.scan',{method:'POST'})).status,401);
+  assert.equal((await f.get('/api/cron/license.scan',{method:'POST',headers:{Authorization:''}})).status,401);
+  assert.equal((await f.get('/api/cron/license.scan',{headers})).status,405);
+  assert.equal((await f.get('/api/cron/license.scan',{method:'POST',headers:{...headers,Origin:'https://evil.invalid'}})).status,403);
+  assert.equal((await f.get('/api/cron/site.create',{method:'POST',headers})).status,400);
+  assert.equal(f.calls.length,0);
+});
+test('Cron nonempty requests require bounded valid JSON objects; ordinary jobs still require JSON',async t=>{
+  const f=await fixture(t);const headers={Authorization:`Bearer ${options.cronSecret}`,'Content-Type':'application/json'};
+  for (const body of ['{','null','[]','1','"text"',' ']) assert.equal((await f.get('/api/cron/license.scan',{method:'POST',headers,body})).status,400);
+  assert.equal((await f.get('/api/cron/license.scan',{method:'POST',headers:{...headers,'Content-Type':'text/plain'},body:'{}'})).status,415);
+  assert.equal((await f.get('/api/cron/license.scan',{method:'POST',headers,body:'x'.repeat(33000)})).status,413);
+  assert.equal((await f.get('/api/jobs',{method:'POST'})).status,415);
+  assert.equal((await f.get('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'}})).status,400);
+  assert.equal(f.calls.length,0);
+});
 test('expected conflicts retain status; internal errors do not leak secrets',async t=>{
   const f=await fixture(t,{repository:{jobs:async()=>{throw new Error('private-password');},overview:async()=>{throw new AppError(409,'Conflict');}}});
   const response=await f.get('/api/jobs');assert.equal(response.status,503);assert.doesNotMatch(await response.text(),/private-password/);

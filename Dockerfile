@@ -16,6 +16,6 @@ COPY --chown=node:node migrations ./migrations
 USER node
 ENV NODE_ENV=production PORT=80 HOST=0.0.0.0
 EXPOSE 80
-# Same image for Worker/Cron/bootstrap: override the command, not the code.
+# APP_ROLE selects Web (default) or Worker. Cron/bootstrap use explicit commands.
 # No image-level HTTP healthcheck because Worker and Cron do not listen on HTTP.
-CMD ["node", "src/web.js"]
+CMD ["node", "src/start.js"]

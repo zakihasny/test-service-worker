@@ -34,3 +34,30 @@ test('publisher routes by channel with stable generation-aware deduplication ID'
   assert.equal(calls[0][0],'test_ops.commands');assert.equal(calls[1][0],'test_ops.dead');
   assert.equal(calls[0][2].msgID,'job:commands:2');assert.equal(calls[1][2].expect.streamName,'TEST_OPS_DEAD');
 });
+test('concurrent bootstrap tolerates a compatible resource created after the initial lookup',async()=>{
+  const m=manager();
+  for (const collection of [m.streams,m.consumers]) {
+    const add=collection.add;
+    collection.add=async(...args)=>{await add(...args);throw Error('Concurrent creation');};
+  }
+  await setupQueue({},'test_ops',async()=>m);
+  assert.equal(m.streamConfigs.size,2);assert.equal(m.consumerConfigs.size,1);
+});
+test('concurrent bootstrap refuses an incompatible stream without changing it',async()=>{
+  const m=manager();const add=m.streams.add;
+  m.streams.add=async config=>{await add({...config,max_age:1});throw Error('Concurrent creation');};
+  await assert.rejects(setupQueue({},'test_ops',async()=>m),{code:'QUEUE_INCOMPATIBLE'});
+  assert.equal(m.streamConfigs.get('TEST_OPS_COMMANDS').max_age,1);
+});
+test('concurrent bootstrap refuses an incompatible durable consumer',async()=>{
+  const m=manager();const add=m.consumers.add;
+  m.consumers.add=async(stream,config)=>{await add(stream,{...config,max_deliver:5});throw Error('Concurrent creation');};
+  await assert.rejects(setupQueue({},'test_ops',async()=>m),{code:'QUEUE_INCOMPATIBLE'});
+});
+test('bootstrap retains original create errors when resource cannot be found afterward',async()=>{
+  for (const kind of ['streams','consumers']) {
+    const m=manager(),failure=Object.assign(Error('Denied'),{code:403});
+    m[kind].add=async()=>{throw failure;};
+    await assert.rejects(setupQueue({},'test_ops',async()=>m),error=>error===failure);
+  }
+});

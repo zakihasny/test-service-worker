@@ -9,7 +9,7 @@ Aplikasi independen untuk operasi pegawai dan aset di NEO App: Web, Worker, Post
 - Job history, detail hasil/error dan retry job gagal.
 - Scan lisensi kedaluwarsa/mendekati kedaluwarsa; laporan jumlah inventaris disimpan sebagai JSON.
 - Autentikasi operator dengan API token; token Cron terpisah. Ini MVP satu organisasi/operator, bukan sistem SSO/RBAC.
-- Migrasi eksplisit, transactional outbox, ACK setelah commit, bounded business retry, dead-letter stream.
+- Migrasi eksplisit atau startup opt-in, transactional outbox, ACK setelah commit, bounded business retry, dead-letter stream.
 
 ```text
 Browser ──HTTPS──> Web/API ──transaksi──> NEO DB: jobs + outbox
@@ -21,7 +21,9 @@ NEO Cron ──POST terautentikasi──> Web/API
 Browser <── status/hasil dari DB melalui Web/API
 ```
 
-Web membutuhkan DB dan Queue; Worker membutuhkan keduanya; Cron hanya membutuhkan Web. Satu image dapat dipakai dengan command berbeda. Worker tidak menyediakan situs atau HTTP listener.
+Web membutuhkan DB dan Queue; Worker membutuhkan keduanya; Cron hanya membutuhkan Web. Satu image memakai `node src/start.js`: `APP_ROLE=web` (default) atau `APP_ROLE=worker`. Command langsung per role tetap didukung. Worker tidak menyediakan situs atau HTTP listener.
+
+Penyesuaian dashboard NEO App (2026-09-16): tersedia startup migration/Queue bootstrap **opt-in**, serta endpoint Cron yang menerima POST kosong dengan header Bearer. Lihat [konfigurasi per role](docs/NEO_APP.md) dan [hasil pemeriksaan MCP/browser](docs/NEO_COMPATIBILITY.md). Kode tidak mengganti credential binding atau mengatur TLS ingress secara otomatis.
 
 ## Menjalankan lokal
 
@@ -64,9 +66,10 @@ Integration secara default SKIP. Baca [panduan testing](docs/TESTING.md) untuk e
 
 - [Kontrak proyek / skills.md](skills.md)
 - [Konfigurasi NEO App](docs/NEO_APP.md)
+- [Kesesuaian MCP dan dashboard NEO](docs/NEO_COMPATIBILITY.md)
 - [ZIP Local File untuk Web Service](docs/LOCAL_FILE.md)
 - [Operasional dan batasan](docs/OPERATIONS.md)
 - [Checkpoint untuk melanjutkan](docs/RESUME.md)
 - [Catatan development](docs/DEVELOPMENT_LOG.md)
 
-Repository GitHub tujuan: [zakihasny/test-service-worker](https://github.com/zakihasny/test-service-worker), branch `main`. User telah mengizinkan commit dan push source aplikasi ini. ZIP lokal, node_modules dan credential tidak masuk Git. Push source tidak melakukan deployment NEO App. Hasil verifikasi aktual dicatat pada checkpoint, bukan diasumsikan dari tersedianya Dockerfile.
+Repository GitHub tujuan: [zakihasny/test-service-worker](https://github.com/zakihasny/test-service-worker), branch `main`. Versi ini memuat penyesuaian NEO di atas baseline `375829e`, dikemas dalam pengiriman source yang diminta user. Riwayat commit dan kecocokan HEAD lokal/remote adalah bukti pengiriman; lihat checkpoint untuk hasil pemeriksaan. ZIP lokal, node_modules dan credential tidak masuk Git. Tidak ada perintah redeploy NEO App dalam proses push ini; jika platform sudah memasang auto-deploy, push dapat memicu workflow tersebut. Hasil verifikasi aktual bukan diasumsikan dari tersedianya Dockerfile.

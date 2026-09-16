@@ -8,11 +8,14 @@ export function authorized(header, expected) {
   if (!expected || typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
   return timingSafeEqual(digest(header.slice(7)), digest(expected));
 }
-async function body(request) {
-  if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] || '')) throw new AppError(415, 'Gunakan application/json.');
+async function body(request, { allowEmpty = false } = {}) {
+  const json = /^application\/json(?:;|$)/i.test(request.headers['content-type'] || '');
+  if (!allowEmpty && !json) throw new AppError(415, 'Gunakan application/json.');
   if (Number(request.headers['content-length']) > 32768) throw new AppError(413, 'Permintaan terlalu besar.');
   const chunks = []; let size = 0;
   for await (const chunk of request) { size += chunk.length; if (size > 32768) throw new AppError(413, 'Permintaan terlalu besar.'); chunks.push(chunk); }
+  if (allowEmpty && size === 0) return {};
+  if (!json) throw new AppError(415, 'Gunakan application/json.');
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new AppError(400, 'JSON tidak valid.'); }
 }
 function send(response, status, data, head = false) {
@@ -62,7 +65,8 @@ export function createApp({ repository, options, health = async () => ({ databas
       if (cron) {
         if (request.method !== 'POST') throw new AppError(405,'Cron harus menggunakan POST.');
         const kind = pathname.slice('/api/cron/'.length);
-        const input = await body(request);
+        const input = await body(request, { allowEmpty: true });
+        if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppError(400,'Body Cron harus berupa objek JSON.');
         const asOf = input?.asOf ?? new Date().toISOString().slice(0,10);
         const key = cronKey(kind,asOf);
         const payload = validate(kind,kind === 'license.scan' ? { asOf, thresholdDays: 30 } : { asOf });

@@ -16,13 +16,17 @@ Stream `<NAMESPACE>_COMMANDS`: WorkQueue, file storage, default 100 MiB, tanpa a
 
 Stream `<NAMESPACE>_DEAD`: file storage, 100 MiB, retensi 7 hari, discard old. Ini archive diagnostik terbatas, bukan sumber kebenaran. Failed-job history tetap di DB. Malformed/unknown command hanya mengirim metadata sequence/error ke dead stream, tanpa menyalin raw payload sensitif. Tidak ada auto-replay dead stream; gunakan retry job dari API/dashboard.
 
-Stream bootstrap tidak mengubah resource existing yang inkompatibel secara diam-diam. Jalankan sekali per namespace sebelum startup. Semua replica Worker pada environment yang sama memakai durable **yang sama**. Production dan staging memerlukan DB/Queue/namespace terisolasi; namespace saja tidak mengisolasi DB.
+Stream bootstrap tidak mengubah resource existing yang inkompatibel secara diam-diam. Jalankan sekali per namespace melalui one-off command atau startup opt-in pada satu initializer. Kedua flag startup default false; setelah berhasil, matikan flag dan kurangi hak credential runtime. Race pembuatan resource ditangani dengan membaca ulang dan memvalidasi resource, bukan update/delete. Semua replica Worker pada environment yang sama memakai durable **yang sama**. Production dan staging memerlukan DB/Queue/namespace terisolasi; namespace saja tidak mengisolasi DB.
 
 ## Diagnosis
 
 | Gejala | Pemeriksaan aman |
 |---|---|
 | Web startup gagal | Variable wajib, PostgreSQL 16, migration 001 sudah diterapkan, koneksi DB, port bind |
+| Startup 28P01 | Perbaiki DATABASE_URL/binding/credential DB; flag migration tidak memperbaiki password |
+| Startup 42P01 / SCHEMA_MISSING | Migration belum tersedia pada DB ini; periksa binding, lalu jalankan one-off atau startup migration opt-in |
+| Startup QUEUE_INCOMPATIBLE | Periksa konfigurasi resource yang sudah ada; bootstrap sengaja tidak menimpa resource |
+| Cron 415 / 400 | Gunakan source terbaru untuk POST kosong; jika body nonkosong, wajib objek JSON dengan Content-Type application/json |
 | Liveness 200, readiness 503 | Koneksi/credential DB dan Queue, protokol nats/tls, private DNS, firewall |
 | Readiness 200, job tidak selesai | Worker aktif, namespace/consumer cocok, hak publish/pull/ACK; readiness bukan worker health |
 | pending_outbox bertambah | Web publisher, stream quota/disk penuh, hak publish dan balasan PubAck |
