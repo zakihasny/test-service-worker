@@ -22,6 +22,7 @@ try {
   await shutdownOnSignal(async () => {
     const closed = new Promise(resolve => server.close(resolve));
     server.closeIdleConnections();
-    await closed; await outbox.stop(); await broker.close(); await pool.end();
+    await Promise.all([closed, outbox.stop()]);
+    await broker.close(); await pool.end();
   });
 } catch (error) { log('web_start_failed',startupDiagnostic(error)); if (broker) await broker.close().catch(() => {}); if (pool) await pool.end(); process.exitCode = 1; }

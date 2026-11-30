@@ -20,11 +20,24 @@ function required(env, name, length = 1) {
   if (!value || value.length < length || value.includes('REPLACE_WITH_')) throw invalid(`${name} is required (minimum ${length} characters; replace example placeholders)`);
   return value;
 }
+export function parseDatabaseUrl(value) {
+  let url, user, password, database;
+  try {
+    url = new URL(value);
+    user = decodeURIComponent(url.username);
+    password = decodeURIComponent(url.password);
+    database = decodeURIComponent(url.pathname.slice(1));
+  } catch { throw invalid('Invalid DATABASE_URL'); }
+  if (url.protocol !== 'mysql:' || !url.hostname || !user || url.search || url.hash || !/^[A-Za-z0-9_$-]{1,64}$/.test(database)) {
+    throw invalid('DATABASE_URL must use mysql:// and select a database');
+  }
+  return { host: url.hostname.replace(/^\[|\]$/g, ''), port: Number(url.port || 3306), user, password, database };
+}
 export function config(role, env = process.env) {
   if (!['web','worker','cron','migrate','queue-setup'].includes(role)) throw invalid('Invalid service role');
   const common = { role, logLevel: env.LOG_LEVEL || 'info' };
   if (role === 'cron') return { ...common, webUrl: required(env, 'WEB_BASE_URL'), cronSecret: required(env, 'CRON_SHARED_SECRET', 32) };
-  const namespace = env.QUEUE_NAMESPACE || 'operations';
+  const namespace = env.QUEUE_NAMESPACE || 'operations_mysql';
   if (!/^[a-z][a-z0-9_-]{0,30}$/.test(namespace)) throw invalid('Invalid QUEUE_NAMESPACE');
   const result = {
     ...common, databaseUrl: role === 'queue-setup' ? undefined : required(env, 'DATABASE_URL'), namespace,
@@ -34,6 +47,12 @@ export function config(role, env = process.env) {
     natsUrl: role === 'migrate' ? undefined : required(env, 'NATS_URL'),
     concurrency: integer(env.WORKER_CONCURRENCY, 2, 1, 20, 'WORKER_CONCURRENCY')
   };
+  if (result.databaseUrl) {
+    parseDatabaseUrl(result.databaseUrl);
+    result.mysqlTls = boolean(env.MYSQL_TLS, 'MYSQL_TLS');
+    result.mysqlCaFile = env.MYSQL_CA_FILE?.trim() || undefined;
+    if (result.mysqlCaFile && !result.mysqlTls) throw invalid('MYSQL_CA_FILE requires MYSQL_TLS=true');
+  }
   if (['web','worker'].includes(role)) Object.assign(result, {
     runMigrationsOnStart: boolean(env.RUN_MIGRATIONS_ON_START, 'RUN_MIGRATIONS_ON_START'),
     queueAutoSetup: boolean(env.QUEUE_AUTO_SETUP, 'QUEUE_AUTO_SETUP')

@@ -2,11 +2,13 @@
 
 Dokumen ini adalah konfigurasi aplikasi yang disiapkan, bukan bukti deployment berhasil. MCP dan form dashboard diperiksa pada 2026-09-16, tanpa deploy atau menyimpan perubahan service. Lihat [hasil pemeriksaan](NEO_COMPATIBILITY.md). Jangan menganggap endpoint MCP Web juga mendukung Worker/Cron.
 
+Siapkan database MySQL baru untuk branch `mysqldb` dan namespace JetStream terpisah. Gunakan MySQL 8.0.16 atau patch lebih baru dalam seri 8.0.
+
 ## Service dan command
 
 | Komponen | Command / konfigurasi | Dependensi |
 |---|---|---|
-| NEO DB | PostgreSQL **16**, database baru khusus aplikasi | Storage persisten dan backup |
+| Storage | MySQL **8.0**, database baru khusus aplikasi | InnoDB, storage persisten, backup |
 | NEO Queue | NATS dengan JetStream aktif dan file storage | Quota stream dan consumer |
 | Migration (one-off) | `node src/migrate.js` | DB; akun dengan hak DDL |
 | Queue bootstrap (one-off) | `node src/queue-setup.js` | Queue; hak membuat stream dan consumer |
@@ -22,11 +24,13 @@ Gunakan root repository ini sebagai build context dan Dockerfile yang sama. Dock
 | Variable | Web | Worker | Cron | Keterangan |
 |---|---|---|---|---|
 | `APP_ROLE` | `web` | `worker` | Tidak | Untuk default image / `pnpm start`; bukan untuk CLI Cron |
-| `DATABASE_URL` | Wajib | Wajib | Tidak | URL PostgreSQL milik aplikasi ini |
+| `DATABASE_URL` | Wajib | Wajib | Tidak | URL `mysql://` ke database milik aplikasi ini |
+| `MYSQL_TLS` | Opsional | Opsional | Tidak | Set `true` untuk TLS terverifikasi |
+| `MYSQL_CA_FILE` | Opsional | Opsional | Tidak | Path CA dari secret mount, dengan `MYSQL_TLS=true` |
 | `NATS_URL` | Wajib | Wajib | Tidak | URL internal queue atau endpoint TLS yang benar |
 | `API_TOKEN` | Wajib | Tidak | Tidak | Acak, minimum 32 karakter; operator dashboard |
 | `CRON_SHARED_SECRET` | Wajib | Tidak | Wajib | Acak, minimum 32; **harus berbeda** dari API token |
-| `QUEUE_NAMESPACE` | Sama | Sama | Tidak | Default `operations`; bedakan staging/production |
+| `QUEUE_NAMESPACE` | Sama | Sama | Tidak | Default `operations_mysql`. Bedakan staging/production |
 | `PORT` | `80` | Tidak | Tidak | Harus cocok dengan target port ingress |
 | `HOST` | `0.0.0.0` | Tidak | Tidak | Bukan localhost dalam container |
 | `WEB_BASE_URL` | Hanya untuk Cron service-command | Tidak | Wajib untuk CLI | HTTP-mode Cron memakai field Endpoint URL, bukan variable ini |
@@ -37,23 +41,23 @@ Gunakan root repository ini sebagai build context dan Dockerfile yang sama. Dock
 | `RUN_MIGRATIONS_ON_START` | Default `false` | Default `false` | Tidak | `true` hanya pada initializer; butuh hak DDL |
 | `QUEUE_AUTO_SETUP` | Default `false` | Default `false` | Tidak | `true` hanya pada initializer; butuh hak manajemen stream/consumer |
 
-Migration standalone hanya perlu `DATABASE_URL`. Bootstrap standalone hanya perlu `NATS_URL` dan `QUEUE_NAMESPACE`. CLI membaca `.env` hanya melalui script pnpm; container memakai environment dashboard. Jangan memasukkan `.env` ke Git/image. Placeholder `REPLACE_WITH_...` sengaja ditolak. Flag startup menerima tepat `true` / `false`, bukan `1`, `yes` atau nilai kosong.
+Migration standalone memerlukan `DATABASE_URL` dan menerima opsi `MYSQL_TLS` serta `MYSQL_CA_FILE`. Bootstrap standalone hanya perlu `NATS_URL` dan `QUEUE_NAMESPACE`. CLI membaca `.env` hanya melalui script pnpm; container memakai environment dashboard. Jangan memasukkan `.env` ke Git/image. Placeholder `REPLACE_WITH_...` sengaja ditolak. Flag startup menerima tepat `true` / `false`, bukan `1`, `yes` atau nilai kosong.
 
 Contoh **format**, bukan credential nyata:
 
 ```text
-DATABASE_URL=postgresql://USER:URL_ENCODED_PASSWORD@DB_HOST:5432/DB_NAME
+DATABASE_URL=mysql://USER:URL_ENCODED_PASSWORD@DB_HOST:3306/DB_NAME
 NATS_URL=nats://URL_ENCODED_TOKEN@QUEUE_INTERNAL_HOST:4222
 ```
 
-Gunakan connection string dari binding, termasuk nama database yang diberikan resource. Pada resource yang diperiksa nama DB adalah `app`; kode tidak mensyaratkan nama `employee_operations` (itu contoh Compose lokal). Tidak perlu menyalin POSTGRES_PASSWORD atau NATS_TOKEN dari contoh Compose ke dashboard jika binding sudah mengisi URL. Jangan menimpa binding dengan variable kosong atau connection string contoh.
+Pilih database MySQL yang sudah dibuat dan gunakan satu `DATABASE_URL` untuk Web dan Worker. URL-encode credential. Untuk koneksi TLS, aktifkan `MYSQL_TLS=true` dan set `MYSQL_CA_FILE` bila CA privat diperlukan.
 
 Parser juga mendukung `nats://user:password@host:4222`, `tls://token@host:port`, IPv6, dan beberapa host dipisahkan koma. Credential harus URL-encoded; token pada bagian sebelum `@` bukan username tanpa password. Gunakan endpoint internal `nats://...:4222` yang disediakan resource untuk skenario ini. Jangan mengganti `nats://` menjadi `tls://` hanya karena situs Web menggunakan HTTPS. Validasi sertifikat tidak boleh dimatikan. Dukungan scheme `tls://` bukan bukti kompatibilitas dengan public gateway NEO yang meminta TLS-handshake-first/pin CA; mode khusus itu belum dikonfigurasi atau diuji oleh aplikasi ini.
 
 ## Urutan deployment
 
-1. Buat DB dan Queue baru dalam project/environment tujuan; jangan memakai DB aplikasi lama. Aktifkan backup DB dan storage persisten Queue.
-2. Jalankan migration dengan akun DDL sekali. Migrator memeriksa PostgreSQL major 16, serialisasi advisory lock dan checksum migration.
+1. Buat database MySQL dan namespace Queue baru dalam environment tujuan. Aktifkan backup DB dan storage persisten Queue.
+2. Jalankan migration dengan akun DDL. Migrator memeriksa versi MySQL, memegang `GET_LOCK` per database, dan mencatat checksum setelah semua DDL berhasil. DDL dapat dilanjutkan setelah kegagalan parsial.
 3. Jalankan queue bootstrap dengan akun manajemen. Default dua stream @100 MiB, satu durable consumer; pastikan quota account mencukupi (minimal total quota 200 MiB plus overhead atau sesuaikan source bootstrap sebelum provision). Single replica default, **bukan HA**. Jangan menaikkan quota cloud tanpa persetujuan biaya.
 4. Beri Web/Worker credential runtime dengan hak minimum. Web: DML jobs/outbox, read inventory/status, publish commands/dead + receive PubAck. Worker: DML inventory/jobs/outbox/events/reports, read durable consumer, pull/ACK dan publish quarantine/dead. Prefix JetStream API/ACK dan inbox harus diizinkan oleh operator Queue; uji hak-hak ini dengan akun runtime, bukan hanya admin.
 5. Deploy Web dan Worker dari revision/image yang sama. Samakan namespace. Total DB pool = jumlah replica Web × pool + jumlah replica Worker × pool + kebutuhan migration/operasi.
@@ -76,18 +80,18 @@ Endpoint laporan: `POST /api/cron/report.generate`. POST kosong diterima, tanpa 
 ### 1. Web `service-utama`
 
 1. Source GitHub repository `https://github.com/zakihasny/test-service-worker`, branch/revision yang sudah memuat perubahan ini. **Perubahan lokal tidak otomatis tersedia di GitHub atau deployment.** Untuk build yang eksplisit pilih **Build file**, root `.`, Dockerfile `Dockerfile`; jangan mengandalkan deteksi framework. Image yang sama juga bisa dipakai Worker.
-2. Di **Managed resources / Connected services**, attach NEO DB `database` ke `DATABASE_URL` dan Queue `message` ke `NATS_URL`, dalam project/environment yang sama.
-3. Set `APP_ROLE=web`, `PORT=80`, `HOST=0.0.0.0`, `NODE_ENV=production`, `QUEUE_NAMESPACE=operations`. Isi dua secret berbeda: `API_TOKEN` dan `CRON_SHARED_SECRET`, minimum 32 karakter. `DB_POOL_MAX=10` dan `OUTBOX_INTERVAL_MS=1000` boleh menggunakan default.
+2. Isi `DATABASE_URL` dengan endpoint MySQL dan kredensial akun aplikasi. Attach Queue `message` atau isi `NATS_URL` melalui konfigurasi environment.
+3. Set `APP_ROLE=web`, `PORT=80`, `HOST=0.0.0.0`, `NODE_ENV=production`, `QUEUE_NAMESPACE=operations_mysql`. Isi dua secret berbeda: `API_TOKEN` dan `CRON_SHARED_SECRET`, minimum 32 karakter. `DB_POOL_MAX=10` dan `OUTBOX_INTERVAL_MS=1000` boleh menggunakan default.
 4. Jika tidak ada one-off/pre-deploy command, pada **satu initializer Web** set `RUN_MIGRATIONS_ON_START=true` dan `QUEUE_AUTO_SETUP=true`. Untuk inisialisasi gunakan satu replica; tetap periksa batas autoscale di dashboard. Urutan sebelum listener hidup: migrasi → verifikasi schema → bootstrap Queue. Ini membuat schema/tabel dan dua stream/consumer, **bukan** membuat DB/Queue cloud atau menambah quota. DB harus memberi hak DDL dan Queue memberi hak manajemen. Tidak ada seed data otomatis. Pada database berisi data, siapkan backup sebelum migrasi.
-5. Tunggu log `startup_migration_completed`, `startup_queue_setup_completed`, `web_ready`. Bila gagal, startup berhenti; perbaiki penyebab, jangan menghapus schema/stream. Error `28P01` tetap berarti credential DB harus diperbaiki melalui binding/dashboard.
+5. Tunggu log `startup_migration_completed`, `startup_queue_setup_completed`, `web_ready`. Bila gagal, startup berhenti; perbaiki penyebab, jangan menghapus schema/stream. Error `ER_ACCESS_DENIED_ERROR` menunjukkan credential MySQL perlu diperiksa.
 6. Setelah berhasil, ubah kedua flag menjadi `false` dan gunakan hak runtime minimum sesuai model credential platform. Simpan/redeploy perubahan variable bila diwajibkan dashboard. Untuk upgrade migration berikutnya, jalankan one-off atau aktifkan kembali flag migration secara sadar.
 7. Target ingress tetap HTTP port 80, healthcheck `/healthz`. Cek `/health/ready`, lalu uji job setelah Worker tersedia. Kode tidak mengubah domain/TLS/target port NEO secara otomatis.
 
 ### 2. Worker
 
 1. **Add service → Worker**, source GitHub/revision atau image yang sama dengan Web. Isikan **Start command** `node src/start.js` dan `APP_ROLE=worker`; alternatif command eksplisit `node src/worker.js`.
-2. **Queue binding** pilih `message`. Secara terpisah attach DB `database` dan Queue `message` pada **Managed resources** sehingga `DATABASE_URL` dan `NATS_URL` benar-benar tersedia di container. Label Queue binding saja belum membuktikan kedua URL sudah diinjeksi.
-3. Set `QUEUE_NAMESPACE=operations`, `DB_POOL_MAX=10`, `WORKER_CONCURRENCY=2`, `JOB_MAX_ATTEMPTS=5`, `RUN_MIGRATIONS_ON_START=false`, `QUEUE_AUTO_SETUP=false`. Tidak perlu `API_TOKEN`, `CRON_SHARED_SECRET`, domain atau HTTP healthcheck.
+2. Pilih Queue binding `message`. Isi `DATABASE_URL` dan pastikan `NATS_URL` tersedia pada runtime Worker.
+3. Set `QUEUE_NAMESPACE=operations_mysql`, `DB_POOL_MAX=10`, `WORKER_CONCURRENCY=2`, `JOB_MAX_ATTEMPTS=5`, `RUN_MIGRATIONS_ON_START=false`, `QUEUE_AUTO_SETUP=false`. Tidak perlu `API_TOKEN`, `CRON_SHARED_SECRET`, domain atau HTTP healthcheck.
 4. Isi Concurrency dashboard sesuai kebutuhan, tetapi tetap set `WORKER_CONCURRENCY` secara eksplisit: belum ada bukti field dashboard otomatis dipetakan ke variable aplikasi. Perhitungkan total replica × concurrency dan pool DB.
 5. Jalankan setelah schema/stream/consumer siap. Verifikasi `worker_ready` dan sebuah job sintetis berubah dari queued ke completed. Active saja belum membuktikan pemrosesan berjalan.
 

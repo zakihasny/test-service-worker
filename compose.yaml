@@ -1,13 +1,13 @@
-name: employee-asset-operations
+name: employee-asset-operations-mysql
 x-runtime: &runtime
   build: .
-  image: employee-asset-operations:local
+  image: employee-asset-operations-mysql:local
   init: true
   stop_grace_period: 35s
   environment: &environment
-    DATABASE_URL: postgresql://operations:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/employee_operations
+    DATABASE_URL: mysql://operations:${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}@db:3306/employee_operations
     NATS_URL: nats://${NATS_TOKEN:?Set NATS_TOKEN}@queue:4222
-    QUEUE_NAMESPACE: ${QUEUE_NAMESPACE:-operations}
+    QUEUE_NAMESPACE: ${QUEUE_NAMESPACE:-operations_mysql}
     DB_POOL_MAX: ${DB_POOL_MAX:-10}
     JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-5}
     WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
@@ -17,15 +17,16 @@ x-runtime: &runtime
     queue: { condition: service_healthy }
 services:
   db:
-    image: postgres:16-alpine
+    image: mysql:8.0.46
     environment:
-      POSTGRES_USER: operations
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      POSTGRES_DB: employee_operations
-    ports: ["127.0.0.1:55432:5432"]
-    volumes: ["database:/var/lib/postgresql/data"]
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+      MYSQL_USER: operations
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+      MYSQL_DATABASE: employee_operations
+    ports: ["127.0.0.1:53306:3306"]
+    volumes: ["mysql-data:/var/lib/mysql"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U operations -d employee_operations"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h127.0.0.1 -u\"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -N -e 'SELECT 1' | grep -qx 1"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -34,7 +35,7 @@ services:
     command: ["-c", "/etc/nats/app.conf"]
     environment:
       NATS_TOKEN: ${NATS_TOKEN:?Set NATS_TOKEN}
-    ports: ["127.0.0.1:44222:4222"]
+    ports: ["127.0.0.1:44223:4222"]
     volumes: ["queue:/data", "./deploy/nats.conf:/etc/nats/app.conf:ro"]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
@@ -57,7 +58,7 @@ services:
       HOST: 0.0.0.0
       API_TOKEN: ${API_TOKEN:?Set API_TOKEN}
       CRON_SHARED_SECRET: ${CRON_SHARED_SECRET:?Set CRON_SHARED_SECRET}
-    ports: ["127.0.0.1:8080:80"]
+    ports: ["127.0.0.1:8081:80"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
@@ -76,5 +77,5 @@ services:
     depends_on:
       web: { condition: service_healthy }
 volumes:
-  database:
+  mysql-data:
   queue:

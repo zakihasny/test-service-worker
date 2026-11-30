@@ -83,3 +83,9 @@
 - Re-ran pnpm check (PASS), pnpm test (54 PASS) and pnpm test:integration (one SKIP, no live integration). Reviewed the runtime diff and secret/dependency/archive exclusions. No code behavior changes were added during delivery preparation.
 - Recorded the prior offline pg parser confirmation: synthetic postgres:// / postgresql:// URLs correctly select neo-app at database:5432/app and decode URL-encoded credentials. This was not a real database connection or production authentication test.
 - Updated README/resume for the requested delivery. This note is included in the pre-push commit; actual completion must be verified using commit history, clean status and matching local/remote main hashes after push. No direct redeploy command or ZIP rebuild is included; any configured external auto-deploy is platform-controlled.
+
+## 2026-11-30 — MySQL 8.0 branch
+
+- Branched from `d96cc3e` for the requested `mysqldb` delivery. Ported PostgreSQL schema and repository behavior to InnoDB, retained `DATABASE_URL`, and defaulted the queue namespace to `operations_mysql`.
+- Added restartable DDL with a database-scoped lock and checksum, MySQL error handling and verified TLS options. Kept atomic job/outbox transactions and parallel relay claims. Updated Compose, CI, configuration examples and operating instructions.
+- Verified 56 unit tests and three live integration cases on MySQL 8.0.46 and JetStream 2.12.11. Also verified the Web/Worker/Cron entry points over trusted MySQL TLS and that jobs, inventory and outbox state survived a MySQL restart. The container build runs in GitHub Actions.

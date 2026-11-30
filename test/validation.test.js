@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validate, date, idempotencyKey, cronKey, commandEnvelope, fingerprint } from '../src/validation.js';
-import { config } from '../src/config.js';
+import { config, parseDatabaseUrl } from '../src/config.js';
 import { natsOptions, queueNames } from '../src/queue.js';
 const id = 'ab8198b2-5339-4cae-850d-81e3e9d00a2b';
-const env = { DATABASE_URL:'postgresql://test', NATS_URL:'nats://test', API_TOKEN:'a'.repeat(32), CRON_SHARED_SECRET:'c'.repeat(32) };
+const env = { DATABASE_URL:'mysql://test:synthetic@localhost/operations_test', NATS_URL:'nats://test', API_TOKEN:'a'.repeat(32), CRON_SHARED_SECRET:'c'.repeat(32) };
 
 test('configuration requires separate secrets and validates numeric limits', () => {
   assert.equal(config('web',env).port,80);
@@ -20,6 +20,18 @@ test('Cron and bootstrap only require their own dependencies', () => {
   assert.equal(config('cron',{ WEB_BASE_URL:'https://example.invalid', CRON_SHARED_SECRET:env.CRON_SHARED_SECRET }).databaseUrl,undefined);
   assert.equal(config('queue-setup',{NATS_URL:env.NATS_URL}).databaseUrl,undefined);
   assert.equal(config('migrate',{DATABASE_URL:env.DATABASE_URL}).natsUrl,undefined);
+});
+test('MySQL URLs require a database and keep TLS options explicit', () => {
+  assert.deepEqual(parseDatabaseUrl('mysql://test:p%40ss@[::1]:53306/operations_test'),
+    { host: '::1', port: 53306, user: 'test', password: 'p@ss', database: 'operations_test' });
+  const options = config('migrate', { DATABASE_URL: env.DATABASE_URL, MYSQL_TLS: 'true', MYSQL_CA_FILE: 'fixture-ca.pem' });
+  assert.equal(options.mysqlTls, true);
+  assert.equal(options.mysqlCaFile, 'fixture-ca.pem');
+  assert.equal(options.namespace, 'operations_mysql');
+  assert.throws(() => config('migrate', { DATABASE_URL: env.DATABASE_URL, MYSQL_CA_FILE: 'fixture-ca.pem' }), /requires MYSQL_TLS/);
+  for (const url of ['postgresql://test@localhost/app', 'mysql://test@localhost', 'mysql://test@localhost/app?ssl=false', 'mysql://test:%BAD@localhost/app']) {
+    assert.throws(() => parseDatabaseUrl(url), { code: 'CONFIG_INVALID' });
+  }
 });
 test('payload validation normalizes input and strips undeclared fields', () => {
   assert.deepEqual(validate('site.create',{ name:' Jakarta ',city:' DKI ',sql:'DROP' }),{name:'Jakarta',city:'DKI'});

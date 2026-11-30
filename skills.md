@@ -10,7 +10,7 @@ Independent Node.js 22+ application for NEO App. Never edit or depend on sibling
 
 - Web: static same-origin UI and authenticated API; accepts jobs atomically with an outbox, relays outbox to NATS; does NOT consume business commands.
 - Worker: durable JetStream pull consumer, transactional business handlers, job idempotency, bounded business retries, failed-job history and dead-letter outbox. No public HTTP listener.
-- NEO DB: PostgreSQL 16, schema `operations`, independently migrated.
+- Storage: InnoDB on MySQL 8.0.16 or later in the 8.0 series. Run migrations in the fresh database selected by DATABASE_URL. The default JetStream namespace is `operations_mysql`.
 - NEO Queue: two durable file-backed streams (commands and dead letters); namespace configurable. Same durable consumer shared by replicas. Credentials require bootstrap management privileges only for queue setup, not ordinary startup.
 - Cron: finite authenticated HTTP trigger, UTC-day idempotency, no direct DB or queue access.
 - Migration and queue bootstrap default to explicit one-off commands before application startup. Platforms without that UI can opt in using RUN_MIGRATIONS_ON_START=true and QUEUE_AUTO_SETUP=true on an initializer Web (or Worker). Both default false and require exact true/false strings. Run migration, assert schema, then bootstrap before starting application work; fail startup on any error. Recommend one initializer, then turn both flags off and reduce runtime privileges.
@@ -20,13 +20,13 @@ Independent Node.js 22+ application for NEO App. Never edit or depend on sibling
 
 ## Product scope
 
-Manage sites, employees, assigned devices, licenses. Submit create jobs, inspect job results/failures and retry terminal failures. Scheduled license checks create dashboard alerts; scheduled inventory reports store JSON summaries in PostgreSQL. Email, CSV upload/export, object storage, SSO, multi-tenancy, salary and seating management are NOT implemented features.
+Manage sites, employees, assigned devices, licenses. Submit create jobs, inspect job results/failures and retry terminal failures. Scheduled license checks create dashboard alerts; scheduled inventory reports store JSON summaries in MySQL. Email, CSV upload/export, object storage, SSO, multi-tenancy, salary and seating management are NOT implemented features.
 
 ## Reliability requirements
 
-Job and command outbox must be written in one PostgreSQL transaction. Publish must wait for JetStream PubAck before marking the outbox delivered. Use message IDs plus DB idempotency; never promise exactly-once transport. Lock jobs during processing; ignore stale dispatch generations. ACK only after durable completion/failure state. If DB is unavailable, NAK without losing the job. Business retry limit is persisted; terminal failures atomically create dead-letter outbox records. Outbox delivery retries separately and must survive web restarts. Graceful shutdown drains active work. Do not seed production automatically.
+Job and command outbox must be written in one InnoDB transaction. Publish must wait for JetStream PubAck before marking the outbox delivered. Use message IDs plus DB idempotency; never promise exactly-once transport. Lock jobs during processing; ignore stale dispatch generations. ACK only after durable completion/failure state. If DB is unavailable, NAK without losing the job. Business retry limit is persisted; terminal failures atomically create dead-letter outbox records. Outbox delivery retries separately and must survive web restarts. Graceful shutdown drains active work. Do not seed production automatically.
 
-Commands use WorkQueue retention, 100 MiB default limit, no max-age expiry, and discard-new on capacity exhaustion; failed publishes stay pending in DB. Dead letters have a separate 100 MiB / seven-day rolling stream. Consumer broker redelivery is unlimited; the bounded business attempt count lives in DB. Web owns delivery of both command and failure outboxes. Every replica shares the same durable within one environment. Staging and production need separate DBs and queue namespaces. Runtime connection/query/statement timeouts are bounded; these are not a total per-job transaction deadline.
+Commands use WorkQueue retention, 100 MiB default limit, no max-age expiry, and discard-new on capacity exhaustion; failed publishes stay pending in DB. Dead letters have a separate 100 MiB / seven-day rolling stream. Consumer broker redelivery is unlimited; the bounded business attempt count lives in DB. Web owns delivery of both command and failure outboxes. Every replica shares the same durable within one environment. Staging and production need separate DBs and queue namespaces. Bound connection acquisition, queries and InnoDB lock waits. Hold the outbox row lock until PubAck and the database update. Competing relays use SKIP LOCKED.
 
 GET /healthz is process liveness; GET /health/ready checks DB and NATS connectivity only, not Worker processing or full stream permissions. A completed synthetic job is required for end-to-end health verification. Do not promise a port or TLS ingress change can be enforced by application code alone.
 
@@ -38,7 +38,7 @@ Reject example placeholders and equal API/Cron secrets. NATS URL supports token 
 
 ## Testing and implementation boundaries
 
-Use pinned pnpm and pnpm-lock.yaml; do not add npm/yarn lockfiles. Run pnpm check, pnpm test and pnpm test:integration after relevant changes. Unit tests use scripted DB/queue adapters; do not claim them as live integrations. Integration is opt-in with RUN_INTEGRATION=1, TEST_DATABASE_URL and TEST_NATS_URL, a fresh database named operations_test or operations_test_<suffix>, and a unique test namespace. Tests must never reset/delete existing application data. Preserve test fixtures for explicit operator review/cleanup. CI workflow is a prepared verification path, not a proven result until executed.
+Use pinned pnpm and pnpm-lock.yaml; do not add npm/yarn lockfiles. Run pnpm check, pnpm test and pnpm test:integration after relevant changes. Unit tests use scripted DB/queue adapters; do not claim them as live integrations. Integration is opt-in with RUN_INTEGRATION=1, TEST_DATABASE_URL and TEST_NATS_URL, a fresh MySQL database named operations_test or operations_test_<suffix>, loopback endpoints, and a unique test namespace. Tests must never reset/delete existing application data. Preserve test fixtures for explicit operator review/cleanup. CI workflow is a prepared verification path, not a proven result until executed.
 
 Current inventory scope is list/create only with capped lists (200 inventory items, 100 jobs); edit/delete, search/pagination, long-running bulk jobs and production HA remain separate work. Docker/Compose files are prepared for local development. Do not conflate static UI assets with a deployable backend. Repository stays local with no commit/push/deploy until requested.
 

@@ -6,7 +6,7 @@ import { appRole, boolean, config } from '../src/config.js';
 import { prepareRuntime } from '../src/startup.js';
 import { startupDiagnostic } from '../src/log.js';
 
-const env = { DATABASE_URL:'postgresql://test', NATS_URL:'nats://test', API_TOKEN:'test-api-only-'.repeat(3), CRON_SHARED_SECRET:'test-cron-only-'.repeat(3) };
+const env = { DATABASE_URL:'mysql://test:synthetic@localhost/operations_test', NATS_URL:'nats://test', API_TOKEN:'test-api-only-'.repeat(3), CRON_SHARED_SECRET:'test-cron-only-'.repeat(3) };
 function fixture(options = {}) {
   const calls = [], pool = {}, connection = {};
   const context = { pool, options:{ namespace:'ops_test', ...options }, broker:{ensure:async()=>{calls.push('connect');return connection;}} };
@@ -51,16 +51,16 @@ test('bootstrap flags are independent',async()=>{
 });
 test('bootstrap aborts on failure without advancing to later stages',async()=>{
   for (const stage of ['migrate','assertSchema','setupQueue']) {
-    const f=fixture({runMigrationsOnStart:true,queueAutoSetup:true});const failure=Object.assign(Error('private-url'),{code:'28P01'});
+    const f=fixture({runMigrationsOnStart:true,queueAutoSetup:true});const failure=Object.assign(Error('private-url'),{code:'ER_ACCESS_DENIED_ERROR'});
     f.tasks[stage]=async()=>{throw failure;};
     await assert.rejects(prepareRuntime(f.context,f.tasks),error=>error===failure);
     assert.deepEqual(f.calls,stage==='migrate'?[]:stage==='assertSchema'?['migrate']:['migrate','schema','connect']);
   }
 });
 test('startup diagnostic is actionable without exposing raw errors',()=>{
-  const failure=Object.assign(Error('postgres://private-secret@db/app'),{code:'28P01',detail:'private-detail'});
+  const failure=Object.assign(Error('mysql://private-secret@db/app'),{code:'ER_ACCESS_DENIED_ERROR',detail:'private-detail'});
   const diagnostic=startupDiagnostic(failure);
-  assert.equal(diagnostic.code,'28P01');assert.match(diagnostic.hint,/DATABASE_URL/);
+  assert.equal(diagnostic.code,'ER_ACCESS_DENIED_ERROR');assert.match(diagnostic.hint,/DATABASE_URL/);
   assert.doesNotMatch(JSON.stringify(diagnostic),/private-secret|private-detail/);
   assert.equal(startupDiagnostic({code:'private://secret'}).code,'INTERNAL_ERROR');
   for (const code of ['CONFIG_INVALID','SCHEMA_MISSING','DATABASE_VERSION','MIGRATION_CHECKSUM','QUEUE_INCOMPATIBLE','10059','10014']) assert.ok(startupDiagnostic({code}).hint);

@@ -26,13 +26,13 @@ Di dashboard pilih Web Service dengan source Local File, lalu unggah ZIP ini. Gu
 - Environment wajib: `DATABASE_URL`, `NATS_URL`, `API_TOKEN`, `CRON_SHARED_SECRET`.
 - `API_TOKEN` dan `CRON_SHARED_SECRET`: masing-masing acak minimum 32 karakter, harus berbeda.
 - `PORT=80`, `HOST=0.0.0.0` sudah default di image. Jika diisi dashboard, samakan nilainya.
-- `QUEUE_NAMESPACE` harus sama dengan bootstrap dan Worker (default `operations`). Jangan samakan DB/namespace staging dengan production.
+- `QUEUE_NAMESPACE` harus sama dengan bootstrap dan Worker (default `operations_mysql`). Gunakan database dan namespace Queue terpisah untuk staging dan production.
 
 Isikan credential melalui dashboard, bukan dengan menaruh `.env` dalam ZIP. Akses build memerlukan registry image Node/Alpine dan registry dependency; dependency dipasang di dalam image menggunakan lockfile. Jangan memilih deployment Static Site karena aplikasi memerlukan backend Node.js.
 
 ## Dependensi sebelum Web dinyalakan
 
-1. Siapkan PostgreSQL **16** dan Queue NATS dengan JetStream aktif/persistent storage.
+1. Siapkan database MySQL kosong pada **8.0.16 atau patch lebih baru dalam seri 8.0**, serta Queue NATS dengan JetStream dan storage persisten.
 2. Jalankan `node src/migrate.js` sekali dengan DATABASE_URL dan hak DDL. Web akan gagal startup jika schema belum ada.
 3. Jalankan `node src/queue-setup.js` sekali dengan NATS_URL, namespace dan hak manajemen Queue.
 4. Deploy Web. Jalankan Worker **sebagai service terpisah** dengan image/source yang sama dan command `node src/worker.js`. Tanpa Worker, job yang diterima Web tetap menunggu.
