@@ -83,3 +83,9 @@
 - Re-ran pnpm check (PASS), pnpm test (54 PASS) and pnpm test:integration (one SKIP, no live integration). Reviewed the runtime diff and secret/dependency/archive exclusions. No code behavior changes were added during delivery preparation.
 - Recorded the prior offline pg parser confirmation: synthetic postgres:// / postgresql:// URLs correctly select neo-app at database:5432/app and decode URL-encoded credentials. This was not a real database connection or production authentication test.
 - Updated README/resume for the requested delivery. This note is included in the pre-push commit; actual completion must be verified using commit history, clean status and matching local/remote main hashes after push. No direct redeploy command or ZIP rebuild is included; any configured external auto-deploy is platform-controlled.
+
+## 2026-11-30 — Redis 7.2 branch
+
+- Branched from `d96cc3e` for the requested `redisdb` delivery. Replaced the PostgreSQL storage engine with Redis 7.2.x and selected `operations_redis` as the default Redis prefix and JetStream namespace.
+- Added atomic inventory and job transitions, checksum-protected key schema initialization, durable outbox claims and retries, and indexed license scans. Updated Compose, CI, packaging validation, and the Redis runtime configuration.
+- Verified 48 unit tests, three live Redis 7.2.17 and NATS 2.12.11 integration tests, ACL preflight, native Web/Worker/Cron processes, and Redis restart persistence. Docker is unavailable locally. Container validation is wired into GitHub Actions.

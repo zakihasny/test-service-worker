@@ -1,0 +1,32 @@
+{
+  "version": "001",
+  "engine": "redis",
+  "description": "Employee Asset Operations key schema",
+  "keys": {
+    "schema": "hash",
+    "jobs": "hash",
+    "jobOrder": "zset",
+    "idempotency": "hash",
+    "queued": "set",
+    "failed": "set",
+    "outbox": "hash",
+    "pending": "zset",
+    "sites": "hash",
+    "siteOrder": "zset",
+    "siteNames": "hash",
+    "employees": "hash",
+    "employeeOrder": "zset",
+    "emails": "hash",
+    "devices": "hash",
+    "deviceOrder": "zset",
+    "assetTags": "hash",
+    "licenses": "hash",
+    "licenseExpiry": "zset",
+    "alerts": "hash",
+    "alertOrder": "zset",
+    "alertIdentities": "hash",
+    "reports": "hash",
+    "reportOrder": "zset"
+  },
+  "jobEventKey": "list"
+}

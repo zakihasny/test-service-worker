@@ -1,14 +1,14 @@
-name: employee-asset-operations
+name: employee-asset-operations-redis
 x-runtime: &runtime
   build: .
-  image: employee-asset-operations:local
+  image: employee-asset-operations-redis:local
   init: true
   stop_grace_period: 35s
   environment: &environment
-    DATABASE_URL: postgresql://operations:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/employee_operations
+    REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@db:6379/0
+    REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-operations_redis}
     NATS_URL: nats://${NATS_TOKEN:?Set NATS_TOKEN}@queue:4222
-    QUEUE_NAMESPACE: ${QUEUE_NAMESPACE:-operations}
-    DB_POOL_MAX: ${DB_POOL_MAX:-10}
+    QUEUE_NAMESPACE: ${QUEUE_NAMESPACE:-operations_redis}
     JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-5}
     WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
     OUTBOX_INTERVAL_MS: ${OUTBOX_INTERVAL_MS:-1000}
@@ -17,15 +17,14 @@ x-runtime: &runtime
     queue: { condition: service_healthy }
 services:
   db:
-    image: postgres:16-alpine
+    image: redis:7.2.17-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction"]
     environment:
-      POSTGRES_USER: operations
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      POSTGRES_DB: employee_operations
-    ports: ["127.0.0.1:55432:5432"]
-    volumes: ["database:/var/lib/postgresql/data"]
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    ports: ["127.0.0.1:56379:6379"]
+    volumes: ["redis-data:/data"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U operations -d employee_operations"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -76,5 +75,5 @@ services:
     depends_on:
       web: { condition: service_healthy }
 volumes:
-  database:
+  redis-data:
   queue:

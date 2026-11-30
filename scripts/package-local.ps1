@@ -71,7 +71,7 @@ try {
         finally { $sha.Dispose(); $stream.Dispose() }
         if ($hash -ne $manifest[$entry.FullName]) { throw "Archive content mismatch: $($entry.FullName)" }
     }
-    foreach ($required in @('Dockerfile', '.dockerignore', 'package.json', 'pnpm-lock.yaml', 'src/web.js', 'src/worker.js', 'src/migrate.js', 'src/queue-setup.js', 'public/index.html', 'migrations/001_initial.sql')) {
+    foreach ($required in @('Dockerfile', '.dockerignore', 'package.json', 'pnpm-lock.yaml', 'src/web.js', 'src/worker.js', 'src/migrate.js', 'src/queue-setup.js', 'public/index.html', 'migrations/001_initial.json', 'src/redis/bootstrap.lua', 'src/redis/common.lua', 'src/redis/jobs.lua', 'src/redis/process.lua', 'src/redis/outbox.lua')) {
         if (-not $manifest.ContainsKey($required)) { throw "Missing build input: $required" }
     }
 } finally { $verify.Dispose() }

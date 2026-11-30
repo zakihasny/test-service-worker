@@ -1,6 +1,8 @@
 # Employee - Asset Operations
 
-Aplikasi independen untuk operasi pegawai dan aset di NEO App: Web, Worker, PostgreSQL 16, NATS JetStream dan Cron. Tidak menggunakan source, konfigurasi rahasia, database, atau runtime dari `FE-neo-app` maupun `web-with-db`.
+Aplikasi independen untuk operasi pegawai dan aset di NEO App: Web, Worker, Redis 7.2, NATS JetStream dan Cron. Tidak menggunakan source, konfigurasi rahasia, database, atau runtime dari `FE-neo-app` maupun `web-with-db`.
+
+Branch `redisdb` dimulai dengan Redis kosong dan namespace JetStream `operations_redis`. Gunakan Redis 7.2.x standalone dengan volume persisten, AOF, `appendfsync always`, dan `maxmemory-policy noeviction`. Jalankan `pnpm migrate` untuk menginisialisasi schema key.
 
 ## Fitur baseline
 
@@ -12,7 +14,7 @@ Aplikasi independen untuk operasi pegawai dan aset di NEO App: Web, Worker, Post
 - Migrasi eksplisit atau startup opt-in, transactional outbox, ACK setelah commit, bounded business retry, dead-letter stream.
 
 ```text
-Browser ──HTTPS──> Web/API ──transaksi──> NEO DB: jobs + outbox
+Browser ──HTTPS──> Web/API ──transaksi──> Redis: jobs + outbox
                     │                         ▲
                     └─outbox publisher─> NEO Queue ─> Worker
                                              │           │
@@ -27,9 +29,9 @@ Penyesuaian dashboard NEO App (2026-09-16): tersedia startup migration/Queue boo
 
 ## Menjalankan lokal
 
-Prasyarat: Docker dengan Compose v2; atau Node.js 22+, pnpm 11.19.0, PostgreSQL 16 dan NATS dengan JetStream. Container lokal adalah konfigurasi development, bukan cluster HA.
+Prasyarat: Docker dengan Compose v2; atau Node.js 22+, pnpm 11.19.0, Redis 7.2.x standalone dan NATS dengan JetStream. Compose menggunakan Redis 7.2.17 dengan volume Redis terpisah.
 
-1. Salin `.env.example` menjadi `.env`. Ganti semua placeholder dengan secret acak yang berbeda. Untuk Compose gunakan secret URL-safe. Untuk perintah Node langsung, isikan juga credential yang sama pada `DATABASE_URL` dan `NATS_URL` (tidak ada ekspansi variabel dalam `.env`).
+1. Salin `.env.example` menjadi `.env`. Ganti semua placeholder dengan secret acak yang berbeda. Untuk Compose gunakan secret URL-safe. Untuk perintah Node langsung, isikan juga credential yang sama pada `REDIS_URL` dan `NATS_URL` (tidak ada ekspansi variabel dalam `.env`).
 2. Jalankan berurutan:
 
 ```sh
@@ -72,4 +74,4 @@ Integration secara default SKIP. Baca [panduan testing](docs/TESTING.md) untuk e
 - [Checkpoint untuk melanjutkan](docs/RESUME.md)
 - [Catatan development](docs/DEVELOPMENT_LOG.md)
 
-Repository GitHub tujuan: [zakihasny/test-service-worker](https://github.com/zakihasny/test-service-worker), branch `main`. Versi ini memuat penyesuaian NEO di atas baseline `375829e`, dikemas dalam pengiriman source yang diminta user. Riwayat commit dan kecocokan HEAD lokal/remote adalah bukti pengiriman; lihat checkpoint untuk hasil pemeriksaan. ZIP lokal, node_modules dan credential tidak masuk Git. Tidak ada perintah redeploy NEO App dalam proses push ini; jika platform sudah memasang auto-deploy, push dapat memicu workflow tersebut. Hasil verifikasi aktual bukan diasumsikan dari tersedianya Dockerfile.
+Source varian Redis tersedia di branch [redisdb](https://github.com/zakihasny/test-service-worker/tree/redisdb). Lihat [checkpoint](docs/RESUME.md) untuk hasil verifikasi.

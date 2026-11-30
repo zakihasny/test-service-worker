@@ -20,15 +20,29 @@ function required(env, name, length = 1) {
   if (!value || value.length < length || value.includes('REPLACE_WITH_')) throw invalid(`${name} is required (minimum ${length} characters; replace example placeholders)`);
   return value;
 }
+function redisConnection(env) {
+  const redisUrl = required(env, 'REDIS_URL');
+  let url;
+  try {
+    url = new URL(redisUrl);
+    decodeURIComponent(url.username);
+    decodeURIComponent(url.password);
+  } catch { throw invalid('Invalid REDIS_URL'); }
+  if (!['redis:', 'rediss:'].includes(url.protocol) || !url.hostname || url.search || url.hash || !/^(?:\/\d*)?$/.test(url.pathname)) {
+    throw invalid('REDIS_URL must use redis:// or rediss:// with an optional numeric database index');
+  }
+  const redisKeyPrefix = env.REDIS_KEY_PREFIX ?? 'operations_redis';
+  if (!/^[a-z][a-z0-9_-]{0,62}$/.test(redisKeyPrefix)) throw invalid('Invalid REDIS_KEY_PREFIX');
+  return { redisUrl, redisKeyPrefix };
+}
 export function config(role, env = process.env) {
   if (!['web','worker','cron','migrate','queue-setup'].includes(role)) throw invalid('Invalid service role');
   const common = { role, logLevel: env.LOG_LEVEL || 'info' };
   if (role === 'cron') return { ...common, webUrl: required(env, 'WEB_BASE_URL'), cronSecret: required(env, 'CRON_SHARED_SECRET', 32) };
-  const namespace = env.QUEUE_NAMESPACE || 'operations';
+  const namespace = env.QUEUE_NAMESPACE || 'operations_redis';
   if (!/^[a-z][a-z0-9_-]{0,30}$/.test(namespace)) throw invalid('Invalid QUEUE_NAMESPACE');
   const result = {
-    ...common, databaseUrl: role === 'queue-setup' ? undefined : required(env, 'DATABASE_URL'), namespace,
-    poolMax: integer(env.DB_POOL_MAX, 10, 1, 50, 'DB_POOL_MAX'),
+    ...common, ...(role === 'queue-setup' ? {} : redisConnection(env)), namespace,
     maxAttempts: integer(env.JOB_MAX_ATTEMPTS, 5, 1, 20, 'JOB_MAX_ATTEMPTS'),
     outboxIntervalMs: integer(env.OUTBOX_INTERVAL_MS, 1000, 100, 60000, 'OUTBOX_INTERVAL_MS'),
     natsUrl: role === 'migrate' ? undefined : required(env, 'NATS_URL'),

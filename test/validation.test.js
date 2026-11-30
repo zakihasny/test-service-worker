@@ -4,7 +4,7 @@ import { validate, date, idempotencyKey, cronKey, commandEnvelope, fingerprint }
 import { config } from '../src/config.js';
 import { natsOptions, queueNames } from '../src/queue.js';
 const id = 'ab8198b2-5339-4cae-850d-81e3e9d00a2b';
-const env = { DATABASE_URL:'postgresql://test', NATS_URL:'nats://test', API_TOKEN:'a'.repeat(32), CRON_SHARED_SECRET:'c'.repeat(32) };
+const env = { REDIS_URL:'redis://test/0', NATS_URL:'nats://test', API_TOKEN:'a'.repeat(32), CRON_SHARED_SECRET:'c'.repeat(32) };
 
 test('configuration requires separate secrets and validates numeric limits', () => {
   assert.equal(config('web',env).port,80);
@@ -17,9 +17,9 @@ test('configuration requires separate secrets and validates numeric limits', () 
   assert.throws(() => config('web',{...env,API_TOKEN:'REPLACE_WITH_RANDOM_OPERATOR_TOKEN_AT_LEAST_32_CHARS'}),/placeholders/);
 });
 test('Cron and bootstrap only require their own dependencies', () => {
-  assert.equal(config('cron',{ WEB_BASE_URL:'https://example.invalid', CRON_SHARED_SECRET:env.CRON_SHARED_SECRET }).databaseUrl,undefined);
-  assert.equal(config('queue-setup',{NATS_URL:env.NATS_URL}).databaseUrl,undefined);
-  assert.equal(config('migrate',{DATABASE_URL:env.DATABASE_URL}).natsUrl,undefined);
+  assert.equal(config('cron',{ WEB_BASE_URL:'https://example.invalid', CRON_SHARED_SECRET:env.CRON_SHARED_SECRET }).redisUrl,undefined);
+  assert.equal(config('queue-setup',{NATS_URL:env.NATS_URL}).redisUrl,undefined);
+  assert.equal(config('migrate',{REDIS_URL:env.REDIS_URL}).natsUrl,undefined);
 });
 test('payload validation normalizes input and strips undeclared fields', () => {
   assert.deepEqual(validate('site.create',{ name:' Jakarta ',city:' DKI ',sql:'DROP' }),{name:'Jakarta',city:'DKI'});

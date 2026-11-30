@@ -1,18 +1,18 @@
 import { config } from './config.js';
-import { createPool } from './db.js';
+import { createDatabase } from './db.js';
 import { Repository } from './repository.js';
 import { Broker } from './queue.js';
 import { processMessage } from './processor.js';
 import { log, startupDiagnostic, shutdownOnSignal } from './log.js';
 import { prepareRuntime } from './startup.js';
-let pool, broker;
+let db, broker;
 const sources = []; const tasks = [];
 try {
   const options = config('worker');
-  pool = createPool(options);
-  const repository = new Repository(pool, options);
+  db = createDatabase(options);
+  const repository = new Repository(db, options);
   broker = new Broker(options);
-  await prepareRuntime({ pool, broker, options });
+  await prepareRuntime({ db, broker, options });
   await broker.ensure();
   const consumer = await broker.client.consumers.get(broker.names.commands,broker.names.consumer);
   const quarantine = async (sequence, code) => broker.client.publish(broker.names.deadSubject,
@@ -26,9 +26,9 @@ try {
   await shutdownOnSignal(async () => {
     sources.forEach(source => source.stop());
     await Promise.all(tasks);
-    await broker.close(); await pool.end();
+    await broker.close(); db.close();
   });
   log('worker_ready', { concurrency: options.concurrency, consumer: broker.names.consumer });
   await Promise.all(tasks);
 } catch (error) { log('worker_failed', startupDiagnostic(error)); process.exitCode = 1; }
-finally { sources.forEach(source => source.stop()); await Promise.allSettled(tasks); if (broker) await broker.close().catch(() => {}); if (pool) await pool.end(); }
+finally { sources.forEach(source => source.stop()); await Promise.allSettled(tasks); if (broker) await broker.close().catch(() => {}); db?.close(); }

@@ -1,30 +1,41 @@
-import { transaction } from './db.js';
-import { log, safeCode, sleep } from './log.js';
-export async function relayOne(pool, broker) {
-  return transaction(pool, async client => {
-    const row = (await client.query(`SELECT * FROM operations.outbox WHERE published_at IS NULL AND available_at<=now()
-      ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`)).rows[0];
-    if (!row) return false;
-    let acknowledgment;
-    try { acknowledgment = await broker.publish(row); }
-    catch {
-      const delay = Math.min(60, 2 ** Math.min(row.attempts + 1, 6));
-      await client.query("UPDATE operations.outbox SET attempts=attempts+1,available_at=now()+($2::int*interval '1 second') WHERE id=$1", [row.id,delay]);
-      log('outbox_publish_retry', { outboxId: row.id, delaySeconds: delay });
-      return false;
-    }
-    await client.query('UPDATE operations.outbox SET published_at=now(),attempts=attempts+1,stream_sequence=$2 WHERE id=$1', [row.id,acknowledgment.seq]);
-    return true;
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { log, safeCode } from './log.js';
+
+export async function relayOne(db, broker) {
+  const token = randomUUID();
+  const { row } = await db.run('outbox', { action: 'claim', token, leaseMs: 30000 });
+  if (!row) return false;
+
+  let sequence;
+  let timer;
+  try {
+    const deadline = new Promise(resolve => { timer = setTimeout(resolve, 10000); timer.unref?.(); });
+    const acknowledgment = await Promise.race([broker.publish(row), deadline]);
+    if (Number.isSafeInteger(acknowledgment?.seq) && acknowledgment.seq > 0) sequence = acknowledgment.seq;
+  } catch {
+    // A missing PubAck may still mean that JetStream received the message.
+  } finally { clearTimeout(timer); }
+
+  const { stored, delaySeconds } = await db.run('outbox', {
+    action: 'finish', id: row.id, token, sequence, now: new Date().toISOString()
   });
+  if (stored && delaySeconds) log('outbox_publish_retry', { outboxId: row.id, delaySeconds });
+  return stored && sequence !== undefined;
 }
-export function startOutbox(pool, broker, interval) {
-  let stopped = false;
+
+export function startOutbox(db, broker, interval) {
+  const stop = new AbortController();
   const done = (async () => {
-    while (!stopped) {
-      try { if (await relayOne(pool,broker)) continue; }
+    while (!stop.signal.aborted) {
+      try { if (await relayOne(db, broker)) continue; }
       catch (error) { log('outbox_error', { code: safeCode(error) }); }
-      if (!stopped) await sleep(interval);
+      if (!stop.signal.aborted) {
+        await sleep(interval, undefined, { signal: stop.signal }).catch(error => {
+          if (error.name !== 'AbortError') throw error;
+        });
+      }
     }
   })();
-  return { stop: async () => { stopped = true; await done; } };
+  return { stop: async () => { stop.abort(); await done; } };
 }

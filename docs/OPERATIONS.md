@@ -4,7 +4,7 @@
 
 - Semua form membuat job; HTTP 202 berarti diterima, bukan inventaris sudah berubah. Frontend memperbarui tampilan setiap 10 detik. Buat site dahulu dan tunggu completed sebelum membuat pegawai/device terkait.
 - `Idempotency-Key` sama + payload ternormalisasi sama mengembalikan job yang sama. Key sama dengan payload berbeda menghasilkan 409. Idempotensi Cron adalah satu job per jenis dan tanggal UTC. Retry otomatis Cron tidak menduplikasi job.
-- Transaksi penerimaan menulis jobs + outbox + event secara atomik. Web mengirim outbox ke stream dan baru menandainya published setelah PubAck. Jika Web mati setelah publish sebelum commit, pesan mungkin terbit ulang; DB job lock/status/generation menjaga efek bisnis tidak terulang.
+- Satu skrip Redis menulis job, outbox, dan event secara atomik. Web mengklaim outbox dengan token selama 30 detik, lalu mencatat PubAck. Setelah lease berakhir, relay lain dapat mengambil alih. Status job dan generation menjamin satu perubahan inventaris meski pesan dikirim ulang.
 - Worker membaca **payload dari DB**, bukan payload bisnis dalam Queue. Status DB: queued, completed, failed. Selama pemrosesan status tetap queued di luar transaksi; tidak ada indikator persentase progress.
 - Batas business failure default 5; constraint/validasi permanen langsung failed. Jika DB tidak bisa dicapai untuk mencatat kegagalan, pesan di-NAK dan akan dicoba lagi, tidak dihitung sebagai business failure yang tersimpan. Tidak ada klaim exactly-once transport.
 - Failed job + dead-letter outbox ditulis atomik; ACK boleh dilakukan setelah commit tersebut. Web masih harus hidup untuk mengirim dead-letter outbox. Dashboard failed jobs tetap bersumber dari DB.
@@ -22,9 +22,9 @@ Stream bootstrap tidak mengubah resource existing yang inkompatibel secara diam-
 
 | Gejala | Pemeriksaan aman |
 |---|---|
-| Web startup gagal | Variable wajib, PostgreSQL 16, migration 001 sudah diterapkan, koneksi DB, port bind |
-| Startup 28P01 | Perbaiki DATABASE_URL/binding/credential DB; flag migration tidak memperbaiki password |
-| Startup 42P01 / SCHEMA_MISSING | Migration belum tersedia pada DB ini; periksa binding, lalu jalankan one-off atau startup migration opt-in |
+| Web startup gagal | Variable wajib, Redis 7.2.x standalone, schema 001 sudah diinisialisasi, koneksi Redis dan port bind |
+| Startup WRONGPASS / NOAUTH | Periksa credential pada REDIS_URL |
+| Startup SCHEMA_MISSING / MIGRATION_CHECKSUM | Periksa endpoint dan prefix, lalu jalankan inisialisasi atau gunakan revision schema yang cocok |
 | Startup QUEUE_INCOMPATIBLE | Periksa konfigurasi resource yang sudah ada; bootstrap sengaja tidak menimpa resource |
 | Cron 415 / 400 | Gunakan source terbaru untuk POST kosong; jika body nonkosong, wajib objek JSON dengan Content-Type application/json |
 | Liveness 200, readiness 503 | Koneksi/credential DB dan Queue, protokol nats/tls, private DNS, firewall |
@@ -44,7 +44,7 @@ Log hanya menampilkan event, identifier dan kode error aman. Hindari mencetak en
 - Scan memasukkan lisensi expired dan lisensi dalam threshold 30 hari. Scan tanggal berbeda bisa membuat alert historis baru. Hasil laporan adalah snapshot jumlah, bukan data historis penuh.
 - Belum ada email, CSV import/export, attachment/object storage, SSO, HA orchestration atau backup otomatis dalam aplikasi.
 - Data pribadi pegawai dan payload job tersimpan di DB; tetapkan kebijakan retensi sebelum penggunaan riil. Tidak ada cleanup otomatis yang berpotensi menghapus data.
-- Batas body JSON 32 KiB; jobs didesain pendek. Connection timeout 5 detik, statement timeout 20 detik, client query timeout 25 detik, idle-in-transaction timeout 30 detik. Statement timeout bukan batas total transaksi. Untuk bulk processing/migration besar, desain chunking dan sesuaikan timeout serta graceful shutdown secara terukur.
+- Batas body JSON 32 KiB. Connection timeout Redis 5 detik per percobaan dan deadline command 25 detik. Scan membaca indeks expiry dalam halaman 200 lisensi dan menulis seluruh hasil yang konsisten dalam satu skrip. Penulisan scan besar perlu diukur karena Redis menjalankan skrip secara eksklusif.
 - Migration bersifat forward-only dan checksum-protected. Jangan edit migration yang sudah dipakai. Tambahkan migration baru; backup sebelum perubahan schema. Rollback image hanya aman bila schema kompatibel.
 
-Referensi desain: [transaksi node-postgres](https://node-postgres.com/features/transactions), [acknowledgment JetStream](https://docs.nats.io/learn/jetstream/acknowledgment), [konfigurasi NATS](https://docs.nats.io/reference/config/), [urutan startup Compose](https://docs.docker.com/compose/how-tos/startup-order/).
+Referensi desain: [skrip Redis](https://redis.io/docs/latest/develop/programmability/eval-intro/), [acknowledgment JetStream](https://docs.nats.io/learn/jetstream/acknowledgment), [konfigurasi NATS](https://docs.nats.io/reference/config/), [urutan startup Compose](https://docs.docker.com/compose/how-tos/startup-order/).

@@ -1,5 +1,7 @@
 # Pemeriksaan kompatibilitas NEO App — 2026-09-16
 
+Catatan historis untuk branch `main` berbasis PostgreSQL. Gunakan [konfigurasi Redis 7.2](NEO_APP.md) untuk branch `redisdb`.
+
 Scope: menyesuaikan source lokal berdasarkan MCP dan dashboard. Perbedaan identitas MCP/browser bukan blocker sesuai instruksi user. Kemampuan MCP dan konfigurasi project pada browser dicatat terpisah; resource lintas identitas tidak diasumsikan sama. Tidak ada commit, push, deploy, submit pembuatan resource, perubahan credential atau binding pada sesi ini.
 
 ## Bukti yang tersedia
